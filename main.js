@@ -1,0 +1,32 @@
+import { askPersistence } from "./db.js";
+import { initLibrary } from "./library.js";
+import { initEditor, openEditor } from "./editor.js";
+
+// Page de garde : visible au moins 1,2 s (ou jusqu'à ce qu'on la touche), puis s'efface.
+const splash = document.getElementById("splash");
+const shownAt = performance.now();
+let hidden = false;
+function hideSplash() {
+  if (hidden) return;
+  hidden = true;
+  splash.classList.add("out");
+  setTimeout(() => splash.remove(), 500);
+}
+splash.addEventListener("pointerdown", hideSplash);
+
+async function start() {
+  initEditor();
+  await initLibrary((nb) => openEditor(nb));
+  askPersistence();
+  setTimeout(hideSplash, Math.max(0, 1200 - (performance.now() - shownAt)));
+}
+start().catch((err) => {
+  console.error(err);
+  hideSplash();
+  document.getElementById("empty").hidden = false;
+  document.getElementById("empty").textContent = "Impossible d'ouvrir le stockage de l'app : " + err.message;
+});
+
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
