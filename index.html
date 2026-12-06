@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Encre</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Encre">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#F6F3EE">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/favicon.png">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+
+<!-- Page de garde -->
+<div id="splash" aria-hidden="true">
+  <svg class="splash-logo" viewBox="0 0 100 100" aria-hidden="true">
+    <path d="M50 17 C58.2 30 73.5 40.9 73.5 58.5 A23.5 23.5 0 0 1 26.5 58.5 C26.5 40.9 41.8 30 50 17 Z" fill="#fff"/>
+    <line x1="50" y1="30" x2="50" y2="56" stroke="#D7263D" stroke-width="2.8" stroke-linecap="round"/>
+    <circle cx="50" cy="60.5" r="4.5" fill="#D7263D"/>
+  </svg>
+  <div class="splash-word">ENCRE</div>
+  <div class="splash-tag">mes carnets, à la main</div>
+</div>
+
+<!-- Bibliothèque -->
+<main id="library" class="screen">
+  <header class="lib-head">
+    <div>
+      <div class="script">mes carnets</div>
+      <h1 class="display">Bibliothèque</h1>
+    </div>
+    <input id="search" type="search" placeholder="Chercher un carnet" autocomplete="off">
+  </header>
+  <section id="shelf" class="shelf"></section>
+  <p id="empty" class="empty" hidden>Aucun carnet pour l'instant.<br>Touche « Nouveau carnet » pour commencer.</p>
+  <p id="no-result" class="empty" hidden>Aucun carnet ne porte ce nom.</p>
+  <nav class="bottom-bar">
+    <button id="new-btn" class="pill accent" type="button">＋ Nouveau carnet</button>
+  </nav>
+</main>
+
+<!-- Éditeur -->
+<section id="editor" class="screen" hidden>
+  <header class="ed-bar">
+    <button id="back" class="round" type="button" aria-label="Retour à la bibliothèque">
+      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
+    </button>
+    <div id="ed-title" class="ed-title display"></div>
+    <div class="ed-actions">
+      <button id="undo" class="round" type="button" aria-label="Annuler"><svg viewBox="0 0 24 24"><path d="M9 7H4V2M4 7c2-3 5-4.5 8.5-4.5A8.5 8.5 0 1 1 4.6 14"/></svg></button>
+      <button id="redo" class="round" type="button" aria-label="Rétablir"><svg viewBox="0 0 24 24"><path d="M15 7h5V2M20 7c-2-3-5-4.5-8.5-4.5A8.5 8.5 0 1 0 19.4 14"/></svg></button>
+      <button id="add-page" class="round" type="button" aria-label="Ajouter une page"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    </div>
+  </header>
+  <div class="tools">
+    <div class="capsule">
+      <button class="tool on" data-tool="pen" type="button" aria-label="Stylo"><svg viewBox="0 0 24 24"><path d="M4 20l1.2-4.8L16 4.4a2 2 0 0 1 2.8 0l.8.8a2 2 0 0 1 0 2.8L8.8 18.8z"/></svg></button>
+      <button class="tool" data-tool="hl" type="button" aria-label="Surligneur"><svg viewBox="0 0 24 24"><path d="M9 15l-3 5h6l1-2M9 15l7-11 4 3-7 11z"/></svg></button>
+      <button class="tool" data-tool="eraser" type="button" aria-label="Gomme"><svg viewBox="0 0 24 24"><path d="M8 20h12M5.5 14.5l8-8a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8.5z"/></svg></button>
+    </div>
+    <div id="colors" class="capsule"></div>
+    <div id="sizes" class="capsule"></div>
+    <button id="finger" class="pill ghost" type="button" aria-pressed="false">Écrire au doigt : non</button>
+  </div>
+  <div id="pages" class="pages"></div>
+</section>
+
+<!-- Fenêtres -->
+<dialog id="dlg-new" class="sheet">
+  <form method="dialog">
+    <h2 class="display" id="dlg-new-title">Nouveau carnet</h2>
+    <div class="sheet-body">
+      <div id="cover-preview" class="book big"></div>
+      <div class="fields">
+        <label>Titre<input id="nb-title" maxlength="60" placeholder="Sans titre"></label>
+        <div class="label">Couleur</div>
+        <div id="nb-colors" class="swatches"></div>
+        <div class="label">Motif de couverture</div>
+        <div id="nb-styles" class="chips"></div>
+        <div id="paper-field">
+          <div class="label">Papier</div>
+          <div id="nb-papers" class="chips"></div>
+        </div>
+      </div>
+    </div>
+    <div class="sheet-actions">
+      <button value="cancel" class="pill ghost" type="submit">Annuler</button>
+      <button id="nb-ok" value="ok" class="pill accent" type="submit">Créer</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-actions" class="sheet small">
+  <form method="dialog">
+    <h2 id="act-title" class="display"></h2>
+    <div class="list">
+      <button value="cover" type="submit">Couverture et titre</button>
+      <button value="duplicate" type="submit">Dupliquer</button>
+      <button value="delete" type="submit" class="danger">Supprimer…</button>
+      <button value="cancel" type="submit" class="muted">Fermer</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-confirm" class="sheet small">
+  <form method="dialog">
+    <h2 class="display">Supprimer ?</h2>
+    <p id="confirm-text"></p>
+    <div class="sheet-actions">
+      <button value="cancel" class="pill ghost" type="submit">Annuler</button>
+      <button value="ok" class="pill danger" type="submit">Supprimer</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>
