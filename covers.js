@@ -39,10 +39,16 @@ export function spine(nb) {
     else if (nb.coverStyle === "label") box.append(el("div", { class: "spine-label", style: { width: w - 14 + "px", height: h * 0.66 + "px" } }));
     else Object.assign(box.style, pattern(nb.coverStyle, fg, true));
   }
-  box.append(el("div", { class: "spine-title " + fontClass(nb.coverFont), style: { width: h - 60 + "px", color: textColor } }, nb.title));
+  // Titre long : plus petit, puis sur deux lignes, pour qu'il se lise en entier.
+  const room = nb.coverStyle === "label" ? h * 0.66 - 16 : h - 60, len = Math.max((nb.title || "").length, 1);
+  const size = Math.max(15, Math.min(26, room / (len * 0.6)));
+  const two = len * 0.6 * size > room;
+  box.append(el("div", { class: "spine-title " + (two ? "two " : "") + fontClass(nb.coverFont), style: { width: room + "px", color: textColor, fontSize: (two ? Math.max(14, Math.min(19, room * 2 / (len * 0.6))) : size) + "px" } }, nb.title));
   if (nb.favorite) box.append(el("div", { class: "spine-heart", style: { color: `rgb(${fg})` } }, icon("heartFill", 13)));
   return box;
 }
+
+const titleSize = (t = "") => (t.length <= 16 ? "28px" : t.length <= 28 ? "24px" : "20px");
 
 /** Carte « ouverts récemment ». */
 export function recentCard(nb, isFront) {
@@ -55,7 +61,7 @@ export function recentCard(nb, isFront) {
     el("div", { class: "card-top" },
       el("span", { class: "card-meta" }, `${n} page${n > 1 ? "s" : ""} · ${relative(nb.openedAt || nb.modified)}`),
       isFront ? el("span", { class: "card-open" }, "Ouvrir") : null),
-    el("div", { class: "card-title " + fontClass(nb.coverFont) }, nb.title));
+    el("div", { class: "card-title " + fontClass(nb.coverFont), style: { fontSize: titleSize(nb.title) } }, nb.title));
   return card;
 }
 

@@ -196,7 +196,7 @@ async function importPdfNotebook() {
     const nb = await store.createNotebook({
       title, color: NOTEBOOK_COLORS[h % NOTEBOOK_COLORS.length], coverStyle: "label", coverFont: "condensed",
       pageSize: pdfPageSize(pages[0]), paper: "blank", paperColor: "white", folderId: folderId(),
-    }, pages.map((x) => ({ id: uid(), paper: "blank", paperColor: "white", template: { kind: "pdf", image: x.image }, strokes: [], elements: [] })));
+    }, pages.map((x) => ({ id: uid(), paper: "blank", paperColor: "white", template: { kind: "pdf", image: x.image, ...(x.thumb ? { thumb: x.thumb } : {}) }, strokes: [], elements: [] })));
     prog.close();
     open(nb);
   } catch (e) {

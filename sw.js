@@ -1,6 +1,6 @@
 // Fonctionnement hors ligne : l'app est servie depuis le cache, et mise à jour en arrière-plan
 // (une nouvelle version s'affiche au lancement suivant).
-const CACHE = "encre-v4";
+const CACHE = "encre-v6";
 const FILES = [
   "./", "index.html", "styles.css", "manifest.webmanifest",
   "main.js", "db.js", "store.js", "paper.js", "covers.js", "library.js", "editor.js", "ink.js", "ui.js", "edstate.js", "canvas.js", "elements.js", "fonts.js", "assets.js", "pdfio.js",

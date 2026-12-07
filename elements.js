@@ -114,7 +114,9 @@ export function down(e, P) {
     };
   }
 
-  if (editing && editing.id !== id) endEditing(true);
+  // Texte en cours d'écriture : le Pencil écrit, il ne déplace pas le cadre.
+  if (editing?.id === id) return { move() {}, up() {} };
+  if (editing) endEditing(true);
   select(id);
   const before = snapshot(page()), x0 = obj.x, y0 = obj.y;
   let moved = false;
@@ -136,8 +138,25 @@ export function down(e, P) {
 
 /** Toucher la page vide : ferme le texte ou la sélection, sinon crée un texte à cet endroit. */
 export function tapEmpty(P) {
+  if (editing) {
+    // Un point ou un accent écrit juste à côté du cadre ne ferme pas le texte.
+    const e = find(editing.id), m = 80 / V.k, n = nodes.get(editing.id);
+    const h = Math.max(e?.h || 0, (n?.offsetHeight || 0));
+    if (e && P[0] > e.x - m && P[0] < e.x + e.w + m && P[1] > e.y - m && P[1] < e.y + h + m) return;
+  }
   if (editing || S.sel?.kind === "el") { clearSel(); return; }
   createText(P);
+}
+
+/** Toucher bref au doigt : choisir un objet, ouvrir un texte choisi, ou tout désélectionner. Jamais déplacer ni créer. */
+export function fingerTap(target, P) {
+  const node = target?.closest?.(".el");
+  const id = node && layer.contains(node) ? node.dataset.id : null, obj = id && find(id);
+  if (!obj) { if (editing || S.sel?.kind === "el") clearSel(); return; }
+  if (editing?.id === id) return;
+  const isSel = S.sel?.kind === "el" && S.sel.id === id;
+  if (editing) endEditing(true);
+  if (isSel && obj.type === "text") beginEditing(id); else select(id);
 }
 
 function createText(P) {

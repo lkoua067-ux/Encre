@@ -5,7 +5,8 @@ import { uid } from "./ui.js";
 
 const ready = new Map();   // id -> HTMLImageElement décodée
 const pending = new Map(); // id -> Promise
-const LIMIT = 40;
+const LIMIT = 8;           // images en grand gardées en mémoire (page affichée et voisines)
+const pinned = new Map();  // images prêtées le temps d'un dessin (miniatures, export)
 
 export async function putAsset(blob, kind = "image") {
   const id = uid();
@@ -16,7 +17,34 @@ export async function putAsset(blob, kind = "image") {
 export async function getBlob(id) { return (await db.get("assets", id))?.blob || null; }
 
 /** Image déjà prête (pour dessiner tout de suite), ou null. */
-export function imageNow(id) { return id ? ready.get(id) || null : null; }
+export function imageNow(id) { return id ? ready.get(id) || pinned.get(id) || null : null; }
+
+/**
+ * Prête les images `ids` le temps de `fn`, une page à la fois, sans les garder en mémoire :
+ * un PDF de plusieurs centaines de pages ne sature pas l'iPad.
+ */
+let queue = Promise.resolve();
+export function withImages(ids, fn) {
+  const run = queue.then(async () => {
+    const urls = [];
+    try {
+      for (const id of new Set(ids.filter(Boolean))) {
+        if (ready.has(id)) continue;
+        const blob = await getBlob(id);
+        if (!blob) continue;
+        const img = new Image(), url = URL.createObjectURL(blob);
+        urls.push(url); img.src = url;
+        try { await img.decode(); pinned.set(id, img); } catch {}
+      }
+      return await fn();
+    } finally {
+      for (const id of ids) pinned.delete(id);
+      for (const u of urls) URL.revokeObjectURL(u);
+    }
+  });
+  queue = run.catch(() => {});
+  return run;
+}
 
 export function loadImage(id) {
   if (!id) return Promise.resolve(null);
@@ -45,11 +73,13 @@ export function loadImage(id) {
 export function pageAssetIds(p) {
   const ids = [];
   if (p?.template?.image) ids.push(p.template.image);
+  if (p?.template?.thumb) ids.push(p.template.thumb);
   for (const e of p?.elements || []) if (e.img) ids.push(e.img);
   return ids;
 }
 
-export function preloadPage(p) { return Promise.all(pageAssetIds(p).map(loadImage)); }
+/** Images en grand d'une page (pas sa miniature). */
+export function preloadPage(p) { return Promise.all(pageAssetIds(p).filter((id) => id !== p?.template?.thumb).map(loadImage)); }
 
 /** Copie les fichiers d'une page (dupliquer) : la copie a ses propres fichiers. */
 export async function copyPageAssets(p) {
@@ -61,6 +91,7 @@ export async function copyPageAssets(p) {
     map.set(id, await putAsset(rec.blob, rec.kind));
   }
   if (p.template?.image && map.has(p.template.image)) p.template.image = map.get(p.template.image);
+  if (p.template?.thumb && map.has(p.template.thumb)) p.template.thumb = map.get(p.template.thumb);
   for (const e of p.elements || []) if (e.img && map.has(e.img)) e.img = map.get(e.img);
   return p;
 }

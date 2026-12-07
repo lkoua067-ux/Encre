@@ -1,6 +1,6 @@
 // PDF : importer un PDF entier (une page de carnet par page du PDF, on peut écrire dessus),
 // et exporter un carnet en PDF (papier, templates, pages PDF, textes, images et encre).
-import { putAsset, preloadPage } from "./assets.js";
+import { putAsset, withImages, pageAssetIds } from "./assets.js";
 import { drawPage } from "./ink.js";
 import { pageSizePoints, MM } from "./store.js";
 import { el, icon, openSheet } from "./ui.js";
@@ -45,17 +45,23 @@ export async function importPdf(file, onProgress = () => {}) {
     for (let i = 1; i <= doc.numPages; i++) {
       const pg = await doc.getPage(i);
       const vp1 = pg.getViewport({ scale: 1 }); // points PDF (72 par pouce)
-      const scale = Math.min(2.5 * 96 / 72, 2600 / Math.max(vp1.width, vp1.height));
+      const scale = Math.min(2.2 * 96 / 72, 2000 / Math.max(vp1.width, vp1.height));
       const vp = pg.getViewport({ scale });
       const c = document.createElement("canvas");
       c.width = Math.round(vp.width); c.height = Math.round(vp.height);
       const ctx = c.getContext("2d");
       ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
       await pg.render({ canvasContext: ctx, viewport: vp }).promise;
-      const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.88));
-      c.width = c.height = 0;
+      const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.86));
+      // petite image pour la colonne des pages
+      const t = document.createElement("canvas"), tw = 240;
+      t.width = tw; t.height = Math.max(1, Math.round(c.height * tw / c.width));
+      t.getContext("2d").drawImage(c, 0, 0, t.width, t.height);
+      const tblob = await new Promise((r) => t.toBlob(r, "image/jpeg", 0.8));
+      c.width = c.height = 0; t.width = t.height = 0;
       pg.cleanup();
-      pages.push({ image: await putAsset(blob, "pdf"), wMM: vp1.width / 72 * 25.4, hMM: vp1.height / 72 * 25.4 });
+      if (!blob) throw new PdfError("Ce PDF est trop lourd pour être importé sur cet appareil.");
+      pages.push({ image: await putAsset(blob, "pdf"), thumb: tblob ? await putAsset(tblob, "thumb") : null, wMM: vp1.width / 72 * 25.4, hMM: vp1.height / 72 * 25.4 });
       onProgress(i / doc.numPages);
     }
   } finally { doc.destroy(); }
@@ -114,13 +120,12 @@ export async function exportPdf(nb, pages, onProgress = () => {}) {
   const out = [];
   for (let i = 0; i < pages.length; i++) {
     const p = pages[i];
-    await preloadPage(p);
     const c = document.createElement("canvas");
     c.width = Math.round(pt.w * scale); c.height = Math.round(pt.h * scale);
     const ctx = c.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
     ctx.scale(c.width / pt.w, c.height / pt.h);
-    drawPage(ctx, p, pt.w, pt.h, scale);
+    await withImages(pageAssetIds(p).filter((id) => id !== p.template?.thumb), () => drawPage(ctx, p, pt.w, pt.h, scale));
     const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9));
     out.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), px: c.width, py: c.height, wPt: pt.w * 0.75, hPt: pt.h * 0.75 });
     c.width = c.height = 0;

@@ -9,7 +9,7 @@ import { S, prefs, savePrefs, hooks, page, tool, TOOLS, SHAPES } from "./edstate
 import { initCanvas, resetView, requestRender, fitWidth, visibleCenter, clearSelection, deleteStrokeSelection, duplicateStrokeSelection, afterUndo } from "./canvas.js";
 import * as EL from "./elements.js";
 import { TEXT_FONTS, SIZE_MIN, SIZE_MAX, fontLib, fontLabel, fontFamily, fontManagerSheet } from "./fonts.js";
-import { preloadPage, copyPageAssets, deleteAssets, pageAssetIds, putAsset, imageFileToBlob } from "./assets.js";
+import { preloadPage, copyPageAssets, deleteAssets, pageAssetIds, putAsset, imageFileToBlob, withImages } from "./assets.js";
 import { importPdf, exportSheet, PdfError } from "./pdfio.js";
 
 const INK_PALETTE = ["000000", "1C1C1E", "4A4A4F", "8E8E93", "FFFFFF", "795548", "0D47A1", "2F5BEA", "1E88E5", "00A3BF", "004D40", "2E9E5B",
@@ -125,17 +125,27 @@ function thumb(p) {
     const c = document.createElement("canvas");
     c.width = Math.round(w * dpr); c.height = Math.round(S.H * s * dpr);
     c.style.width = w + "px"; c.style.height = S.H * s + "px";
-    const draw = () => { const ctx = c.getContext("2d"); ctx.setTransform(s * dpr, 0, 0, s * dpr, 0, 0); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, S.W, S.H); drawPage(ctx, p, S.W, S.H, s); };
+    // Avec sa petite image si c'est une page PDF (bien plus léger que la page en grand).
+    const t = p.template, small = t?.thumb ? { ...p, template: { ...t, image: t.thumb } } : p;
+    const draw = () => { const ctx = c.getContext("2d"); ctx.setTransform(s * dpr, 0, 0, s * dpr, 0, 0); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, S.W, S.H); drawPage(ctx, small, S.W, S.H, s); };
     draw();
-    if (pageAssetIds(p).length) preloadPage(p).then(draw);
+    // Les images ne sont chargées que quand la miniature devient visible, une à la fois.
+    const ids = pageAssetIds(small).filter((id) => !(t?.thumb && id === t.image));
+    if (ids.length) c._load = () => { c._load = null; return withImages(ids, draw); };
     S.thumbs.set(p.id, c);
   }
   return S.thumbs.get(p.id);
 }
 
+let thumbObserver = null;
 function renderStrip() {
   if (!prefs.showPages) return;
   const strip = $("#strip");
+  thumbObserver?.disconnect();
+  thumbObserver = new IntersectionObserver((entries) => {
+    for (const en of entries) if (en.isIntersecting) { const c = en.target.querySelector("canvas"); thumbObserver.unobserve(en.target); c?._load?.(); }
+  }, { root: strip, rootMargin: "400px 0px" });
+  queueMicrotask(() => strip.querySelectorAll(".thumb").forEach((b) => thumbObserver.observe(b)));
   strip.replaceChildren(...S.pages.map((p, i) => {
     const b = el("button", { type: "button", class: "thumb" + (i === S.index ? " on" : ""), "aria-label": "Page " + (i + 1), onclick: () => goTo(i) },
       thumb(p), el("span", {}, String(i + 1)));
@@ -468,7 +478,7 @@ async function gallery(after) {
       try {
         const { pages } = await importPdf(file, prog.set);
         prog.close();
-        await pick(pages.map((x) => ({ id: uid(), paper: "blank", paperColor: "white", template: { kind: "pdf", image: x.image }, strokes: [], elements: [] })));
+        await pick(pages.map((x) => ({ id: uid(), paper: "blank", paperColor: "white", template: { kind: "pdf", image: x.image, ...(x.thumb ? { thumb: x.thumb } : {}) }, strokes: [], elements: [] })));
       } catch (e) { prog.close(); alertBox("PDF", e instanceof PdfError ? e.message : "Ce PDF n'a pas pu être importé."); }
       return;
     }

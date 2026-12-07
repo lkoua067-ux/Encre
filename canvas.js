@@ -15,6 +15,9 @@ let pinch = null;
 let preview = null;         // traits affichés à la place de ceux de la page (aperçu d'un déplacement)
 let selBounds = null;       // rectangle de la sélection de traits (repère de la page)
 let path = null;            // lasso / cadre / forme en cours : { mode, pts }
+// Pencil posé (même dans un texte en cours de saisie) : la main posée sur l'écran ne doit rien faire.
+let penDown = 0, penUp = 0;
+const penRecent = () => (penDown && performance.now() - penDown < 15000) || performance.now() - penUp < 600;
 
 // ---------- Mise en place ----------
 
@@ -27,6 +30,13 @@ export function initCanvas(stage) {
   [bgx, inkx, livex, uix] = [bg, ink, live, ui].map((c) => c.getContext("2d"));
   EL.initElements(layer);
 
+  vp.addEventListener("pointerdown", (e) => { if (e.pointerType === "pen") penDown = performance.now(); }, true);
+  const penEnd = (e) => { if (e.pointerType === "pen") { penDown = 0; penUp = performance.now(); } };
+  vp.addEventListener("pointerup", penEnd, true);
+  vp.addEventListener("pointercancel", penEnd, true);
+  // Safari fait parfois défiler la zone pour montrer le curseur d'un texte : on la remet en place.
+  vp.addEventListener("scroll", () => { vp.scrollTop = 0; vp.scrollLeft = 0; });
+  window.addEventListener("scroll", () => { if (scrollX || scrollY) scrollTo(0, 0); });
   vp.addEventListener("pointerdown", down);
   vp.addEventListener("pointermove", move);
   vp.addEventListener("pointerup", (e) => up(e, false));
@@ -187,7 +197,7 @@ function down(e) {
   const pt = local(e);
   if (e.pointerType === "touch") {
     touches.set(e.pointerId, pt);
-    if (penBusy()) return; // la paume pendant que le Pencil écrit
+    if (penBusy() || penRecent()) return; // la paume pendant que le Pencil écrit
     stopInertia();
     if (touches.size === 2) { cancelAction(); startPinch(); return; }
     if (touches.size > 2) return;
@@ -281,6 +291,24 @@ function panAction(pt, inertia) {
 }
 function stopInertia() { if (inertiaRaf) { cancelAnimationFrame(inertiaRaf); inertiaRaf = 0; } }
 
+/** Doigt dans les outils de sélection et de texte : il fait défiler ; seul un toucher bref et franc agit
+ *  (jamais la paume posée pour écrire). Pour déplacer ou agrandir, on utilise le Pencil. */
+function fingerTap(pt, onTap) {
+  const t0 = performance.now();
+  let pan = null, alone = true;
+  return {
+    move(e, p) {
+      if (touches.size > 1) alone = false;
+      if (pan) return pan.move(e, p);
+      if (Math.hypot(p[0] - pt[0], p[1] - pt[1]) > 8) { pan = panAction(pt, true); pan.move(e, p); }
+    },
+    up(e, p, cancelled) {
+      if (pan) return pan.up(e, p, cancelled);
+      if (!cancelled && alone && touches.size === 0 && performance.now() - t0 < 350 && !penRecent()) onTap();
+    },
+  };
+}
+
 /** Toucher sans glisser = action ; avec le doigt, glisser fait défiler. */
 function tapOrPan(pt, isTouch, onTap) {
   let pan = null;
@@ -301,12 +329,15 @@ function begin(e, pt) {
   const writes = !isTouch || S.finger;
   const P = toPage(pt[0], pt[1]);
   const t = prefs.tool;
+  const fingerOnly = isTouch && !S.finger;
   if (t === "text") {
+    if (fingerOnly) return fingerTap(pt, () => EL.fingerTap(e.target, P));
     const h = EL.down(e, P);
     if (h) return h;
     return tapOrPan(pt, isTouch, () => EL.tapEmpty(P));
   }
   if (t === "lasso" || t === "transform") {
+    if (fingerOnly) return fingerTap(pt, () => { if (S.sel && !onSelection(pt)) clearSelection(); });
     const h = selectionGesture(pt, P);
     if (h) return h;
     if (S.sel) clearSelection();
@@ -493,6 +524,12 @@ function selectGesture(mode, P) {
       setStrokeSelection(idx);
     },
   };
+}
+
+function onSelection(pt) {
+  if (S.sel?.kind !== "strokes" || !selBounds) return false;
+  const r = selRectScreen();
+  return pt[0] >= r.x - 12 && pt[0] <= r.x + r.w + 12 && pt[1] >= r.y - 12 && pt[1] <= r.y + r.h + 12;
 }
 
 /** Geste sur une sélection existante : glisser (déplacer) ou poignée rouge (agrandir / réduire). */
