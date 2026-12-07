@@ -1,10 +1,10 @@
 // Fonctionnement hors ligne : l'app est servie depuis le cache, et mise à jour en arrière-plan
 // (une nouvelle version s'affiche au lancement suivant).
-const CACHE = "encre-v1";
+const CACHE = "encre-v2";
 const FILES = [
   "./", "index.html", "styles.css", "manifest.webmanifest",
-  "js/main.js", "js/db.js", "js/library.js", "js/editor.js", "js/ink.js", "js/ui.js",
-  "icons/apple-touch-icon.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/favicon.png",
+  "main.js", "db.js", "library.js", "editor.js", "ink.js", "ui.js",
+  "apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "favicon.png",
 ];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
