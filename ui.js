@@ -63,6 +63,21 @@ const P = {
   save: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/>',
   restore: '<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5"/>',
   layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  lasso: '<path d="M12 4c5 0 9 2.2 9 5.5S17 15 12 15c-1.6 0-3.1-.2-4.4-.6"/><path d="M12 4C7 4 3 6.2 3 9.5c0 1.6 1 3 2.6 4"/><circle cx="6.5" cy="16" r="2"/><path d="M6.5 18c0 1.5-1 2.5-2.5 3"/>',
+  shapes: '<rect x="3.5" y="10" width="10" height="10" rx="1.5"/><circle cx="15.5" cy="8.5" r="5"/>',
+  transform: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>',
+  textformat: '<path d="M3 19l5-13 5 13M4.8 14.5h6.4"/><path d="M15 12.2a2.7 2.7 0 0 1 2.6-1.7c1.6 0 2.4.9 2.4 2.4V19M20 15.4c-3.6-.3-5.5.5-5.5 2 0 1 .8 1.7 2 1.7 1.8 0 3.5-1.2 3.5-3.4"/>',
+  bold: '<path d="M7 4h6a4 4 0 0 1 0 8H7zM7 12h7a4 4 0 0 1 0 8H7z" stroke-width="2.6"/>',
+  minus: '<path d="M5 12h14"/>',
+  front: '<rect x="8" y="8" width="12" height="12" rx="2" fill="currentColor" fill-opacity=".25"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  share: '<path d="M12 3v12M7.5 7.5L12 3l4.5 4.5"/><path d="M8 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-2"/>',
+  pdf: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 13h6M9 16.5h6M9 9.5h2"/>',
+  fit: '<path d="M3 12h18M6.5 8.5L3 12l3.5 3.5M17.5 8.5L21 12l-3.5 3.5"/><path d="M3 4v16M21 4v16" stroke-opacity=".4"/>',
+  shLine: '<path d="M5 19L19 5"/>',
+  shArrow: '<path d="M5 19L19 5M10 5h9v9"/>',
+  shRect: '<rect x="4" y="6" width="16" height="12" rx="1"/>',
+  shEllipse: '<ellipse cx="12" cy="12" rx="8.5" ry="6.5"/>',
+  font: '<path d="M4 20L10 4h1l6 16M6.5 14h8"/><path d="M18 9v6M15 12h6"/>',
 };
 
 export function icon(name, size = 22) {
@@ -241,7 +256,21 @@ export function pickFile(accept) {
   return new Promise((resolve) => {
     const input = el("input", { type: "file", accept, style: "display:none" });
     input.addEventListener("change", () => { resolve(input.files[0] || null); input.remove(); });
+    input.addEventListener("cancel", () => { resolve(null); input.remove(); });
     document.body.append(input);
     input.click();
   });
+}
+
+/** Fenêtre de progression (import, export). */
+export function progressBox(title) {
+  const bar = el("div", { class: "progress-fill" });
+  const pct = el("div", { class: "muted small center-text" }, "0 %");
+  const dlg = el("dialog", { class: "alert progress" }, el("h3", {}, title), el("div", { class: "progress-track" }, bar), pct);
+  dlg.addEventListener("cancel", (e) => e.preventDefault());
+  document.body.append(dlg); dlg.showModal();
+  return {
+    set(v) { bar.style.width = Math.round(v * 100) + "%"; pct.textContent = Math.round(v * 100) + " %"; },
+    close() { dlg.close(); dlg.remove(); },
+  };
 }

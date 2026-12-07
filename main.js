@@ -2,6 +2,7 @@ import { askPersistence } from "./db.js";
 import { store } from "./store.js";
 import { initLibrary, showLibrary } from "./library.js";
 import { initEditor, openEditor } from "./editor.js";
+import { loadFonts } from "./fonts.js";
 
 // Page de garde : visible au moins 1,2 s (ou jusqu'à ce qu'on la touche), puis s'efface.
 const splash = document.getElementById("splash");
@@ -16,7 +17,7 @@ function hideSplash() {
 splash.addEventListener("pointerdown", hideSplash);
 
 async function start() {
-  await store.load();
+  await Promise.all([store.load(), loadFonts()]);
   initEditor(() => showLibrary());
   initLibrary((nb) => openEditor(nb));
   askPersistence();

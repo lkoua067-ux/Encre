@@ -4,6 +4,8 @@ import { $, el, icon, showMenu, onLongPress, openSheet, confirmBox, promptBox, a
 import { store, NOTEBOOK_COLORS, FOLDER_COLORS, COVER_STYLES, COVER_FONTS, PAPERS, PAPER_COLORS, FORMATS, SORTS, BACKGROUNDS, pageSizePoints, pageSizeLabel } from "./store.js";
 import { spine, spineWidth, recentCard, coverPreview, folderShape } from "./covers.js";
 import { previewCanvas, startOfDay, startOfWeek, startOfMonth, fmt } from "./paper.js";
+import { importPdf, exportSheet, pdfPageSize, PdfError } from "./pdfio.js";
+import { progressBox } from "./ui.js";
 
 let section = { type: "all" };
 let query = "";
@@ -180,6 +182,29 @@ async function open(nb) {
   onOpen(nb);
 }
 
+// ---------- Importer un PDF ----------
+
+/** Crée un carnet à partir d'un PDF : format de la 1re page, une page de carnet par page du PDF. */
+async function importPdfNotebook() {
+  const file = await pickFile("application/pdf,.pdf");
+  if (!file) return;
+  const prog = progressBox("Import du PDF…");
+  try {
+    const { pages } = await importPdf(file, prog.set);
+    const title = file.name.replace(/\.pdf$/i, "") || "PDF";
+    let h = 0; for (const ch of title) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const nb = await store.createNotebook({
+      title, color: NOTEBOOK_COLORS[h % NOTEBOOK_COLORS.length], coverStyle: "label", coverFont: "condensed",
+      pageSize: pdfPageSize(pages[0]), paper: "blank", paperColor: "white", folderId: folderId(),
+    }, pages.map((x) => ({ id: uid(), paper: "blank", paperColor: "white", template: { kind: "pdf", image: x.image }, strokes: [], elements: [] })));
+    prog.close();
+    open(nb);
+  } catch (e) {
+    prog.close();
+    alertBox("PDF", e instanceof PdfError ? e.message : "Ce PDF n'a pas pu être importé.");
+  }
+}
+
 // ---------- Barre du bas ----------
 
 function bottomNav() {
@@ -189,6 +214,7 @@ function bottomNav() {
     el("button", { type: "button", class: "nav-plus", "aria-label": "Créer", onclick: (e) => showMenu(e.currentTarget, [
       { label: "Nouveau carnet", icon: "book", action: () => newNotebookSheet() },
       { label: "Nouveau dossier", icon: "folder", action: () => folderSheet({ parent: folderId() }) },
+      { label: "Importer un PDF", icon: "pdf", action: importPdfNotebook },
       "-",
       { label: "Sauvegarder la bibliothèque", icon: "save", action: backup },
       { label: "Restaurer une sauvegarde", icon: "restore", action: restore },
@@ -214,6 +240,7 @@ function sortMenu(anchor) {
 function notebookMenu(nb, pt) {
   showMenu(pt, [
     { label: "Ouvrir", icon: "book", action: () => open(nb) },
+    { label: "Exporter en PDF", icon: "share", action: async () => exportSheet(nb, await store.loadPages(nb)) },
     { label: nb.favorite ? "Retirer des favoris" : "Ajouter aux favoris", icon: "heart", action: () => store.toggleFavorite(nb) },
     { label: "Renommer", icon: "pencil", action: async () => { const t = await promptBox("Renommer le carnet", nb.title, "Nom", "Renommer"); if (t) store.rename(nb, t); } },
     { label: "Personnaliser la couverture", icon: "palette", action: () => coverSheet(nb) },
@@ -485,6 +512,7 @@ async function restore() {
     const parts = [];
     if (sum.notebooks) parts.push(`${sum.notebooks} carnet${sum.notebooks > 1 ? "s" : ""}`);
     if (sum.folders) parts.push(`${sum.folders} dossier${sum.folders > 1 ? "s" : ""}`);
+    if (sum.fonts) parts.push(`${sum.fonts} police${sum.fonts > 1 ? "s" : ""} (visible${sum.fonts > 1 ? "s" : ""} au prochain lancement)`);
     let msg = parts.length ? "Ajouté : " + parts.join(", ") + "." : (sum.skipped ? "Tout ce que contient cette sauvegarde est déjà dans ta bibliothèque." : "La sauvegarde est vide.");
     if (parts.length && sum.skipped) msg += ` ${sum.skipped} élément(s) déjà présent(s) n'ont pas été touchés.`;
     alertBox("Restauration terminée", msg);

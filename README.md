@@ -9,13 +9,20 @@ Une web app : ouverte dans Safari, puis Partager › **Sur l'écran d'accueil**,
 - **Barre du bas** : Bibliothèque, Récents, + rouge (nouveau carnet, nouveau dossier, sauvegarder, restaurer), Favoris, Fond de l'app (9 fonds, dont Nuit).
 - **Nouveau carnet** : nom, couleur, motif (uni, reliure, rayures, pois, carreaux, bicolore, étiquette), police du titre, **photo de couverture**, contenu **agenda mensuel / hebdomadaire / journalier** à partir d'une date, papier (vierge, ligné, quadrillé, pointillé, Cornell, millimétré) et sa couleur, format (A4, A5, Letter, personnalisé, paysage).
 - **Appui long sur un carnet** : ouvrir, favori, renommer, couverture, tags, déplacer, dupliquer, supprimer.
-- **Éditeur** : vignettes des pages, stylo, stylo plume, stylo fin, surligneur, gomme (trait entier / pixel), couleurs favorites et palette, épaisseur, annuler / rétablir, écrire au doigt, barre de pages avec le + rouge (page simple, planners jour / semaine / mois, listes, habitudes, budget, cours, révisions, lectures), menu « … » (dupliquer, papier de la page, supprimer…).
-- Enregistrement automatique sur l'iPad, hors ligne une fois installée.
+- **Éditeur** : vignettes des pages, stylo, stylo plume, stylo fin, surligneur, gomme (trait entier / pixel), couleurs favorites et palette, épaisseur, annuler / rétablir, écrire au doigt, barre de pages avec le + rouge (page simple, planners jour / semaine / mois, listes, habitudes, budget, cours, révisions, lectures), menu « … » (dupliquer, papier de la page, ajuster à la largeur, exporter en PDF, supprimer…).
+- **Zoom à deux doigts** (jusqu'à 5×) et défilement au doigt, avec élan. Sur Mac : pincer sur le trackpad.
+- **Lasso** (entourer des traits) et **Déplacer et redimensionner** (encadrer) : glisser la sélection, poignée rouge pour agrandir, dupliquer, supprimer.
+- **Formes** : trait, flèche, rectangle, ellipse.
+- **Texte et images (Aa)** : toucher la page crée un texte avec un cadre rouge ; la poignée rouge l'agrandit ; écrire au Pencil dedans le transforme en texte tapé (Griffonner) ; police, taille, gras, couleur ; insérer une photo ou une image.
+- **Mes polices** : Aa › « Ajouter / gérer mes polices… » (fichiers .ttf ou .otf enregistrés dans Fichiers).
+- **PDF** : + rouge de la bibliothèque › « Importer un PDF » (un carnet, une page par page du PDF, on écrit dessus) ; + rouge de l'éditeur › Importer (ajouter un PDF ou une image comme fond de page) ; « Exporter en PDF » (appui long sur un carnet, ou menu « … »).
+- Enregistrement automatique sur l'iPad, hors ligne une fois installée (l'import d'un PDF demande internet, pour charger le lecteur de PDF).
 
-## Pas encore (prochaines étapes, dans cet ordre)
-Zoom, lasso, formes, texte et images, import / export PDF, templates enregistrés, recherche dans les pages.
+## Pas encore
+Modèles de page personnels (« Enregistrer comme modèle »), recherche dans le contenu des pages.
 
 ## À savoir
+- Pour que le Pencil se transforme en texte : Réglages › Apple Pencil › **Griffonner** activé.
 - Safari et l'icône n'ont **pas** le même stockage : utilise toujours l'icône.
 - Supprimer l'icône de l'écran d'accueil efface ses carnets : fais une sauvegarde (+ rouge › Sauvegarder la bibliothèque) avant.
 - Une nouvelle version mise en ligne s'affiche au **lancement suivant** de l'app (parfois il faut la fermer et la rouvrir deux fois).
@@ -26,5 +33,9 @@ Zoom, lasso, formes, texte et images, import / export PDF, templates enregistré
 - `ui.js` : menus, fenêtres, icônes
 - `db.js`, `store.js` : stockage local, carnets, dossiers, tags, sauvegarde
 - `library.js`, `covers.js` : bibliothèque, tranches et couvertures
-- `editor.js`, `ink.js`, `paper.js` : éditeur, traits, papiers et planners
+- `editor.js`, `edstate.js` : éditeur (barres, pages, menus, annuler)
+- `canvas.js` : zoom, défilement, écriture, gomme, lasso, formes
+- `elements.js`, `fonts.js` : textes, images, polices
+- `assets.js`, `pdfio.js` : fichiers des pages, import / export PDF
+- `ink.js`, `paper.js` : traits, papiers et planners
 - `sw.js`, `manifest.webmanifest`, `*.png` : installation et hors ligne

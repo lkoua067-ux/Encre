@@ -1,6 +1,7 @@
 // Bibliothèque : carnets, dossiers, tags, favoris, pages. Même logique que l'app iPad.
 import { db } from "./db.js";
 import { uid } from "./ui.js";
+import { copyPageAssets, deleteAssets, pageAssetIds, blobToDataURL, dataURLToBlob } from "./assets.js";
 
 export const NOTEBOOK_COLORS = ["F26B4B", "F7C948", "9BD27A", "8DB8F0", "C9B6F2", "F49AC1", "2B2B2E", "E9DFC8", "3E7C6B", "2F5BEA"];
 export const FOLDER_COLORS = ["F7C948", "8DB8F0", "F26B4B", "9BD27A", "C9B6F2", "F49AC1", "F2A93B", "6E6A64"];
@@ -138,7 +139,8 @@ class Store {
 
   async duplicateNotebook(nb) {
     const pages = await this.loadPages(nb);
-    const copies = pages.map((p) => ({ ...structuredClone(p), id: uid() }));
+    const copies = [];
+    for (const p of pages) copies.push(await copyPageAssets({ ...structuredClone(p), id: uid() }));
     const copy = { ...structuredClone(nb), id: uid(), title: nb.title + " (copie)", pageIds: copies.map((p) => p.id), created: Date.now(), modified: Date.now(), openedAt: null, favorite: false };
     if (nb.photoId) copy.photoId = await this.putImage(this.images.get(nb.photoId));
     await db.putMany("pages", copies);
@@ -148,6 +150,8 @@ class Store {
   }
 
   async deleteNotebook(nb) {
+    const pages = await this.loadPages(nb);
+    await deleteAssets(pages.flatMap(pageAssetIds));
     await db.deleteMany("pages", nb.pageIds);
     if (nb.photoId) { await db.deleteMany("images", [nb.photoId]); this.images.delete(nb.photoId); }
     await db.deleteMany("notebooks", [nb.id]);
@@ -185,8 +189,12 @@ class Store {
 
   // ----- sauvegarde complète -----
   async exportAll() {
-    const [notebooks, pages, folders, images] = await Promise.all(["notebooks", "pages", "folders", "images"].map((s) => db.all(s)));
-    return { app: "encre", version: 1, date: new Date().toISOString(), notebooks, pages, folders, images };
+    const [notebooks, pages, folders, images, assetRows, fontRows] = await Promise.all(["notebooks", "pages", "folders", "images", "assets", "fonts"].map((s) => db.all(s)));
+    const assets = [];
+    for (const a of assetRows) assets.push({ id: a.id, kind: a.kind, data: await blobToDataURL(a.blob) });
+    const fonts = [];
+    for (const f of fontRows) fonts.push({ id: f.id, family: f.family, name: f.name, data: await blobToDataURL(new Blob([f.data])) });
+    return { app: "encre", version: 2, date: new Date().toISOString(), notebooks, pages, folders, images, assets, fonts };
   }
 
   /** Ajoute ce qui manque ; rien d'existant n'est modifié ni supprimé. */
@@ -203,6 +211,19 @@ class Store {
     await db.putMany("pages", data.pages.filter((p) => pageIds.has(p.id)));
     const imgs = data.images.filter((i) => imgIds.has(i.id));
     await db.putMany("images", imgs);
+    const newPages = data.pages.filter((p) => pageIds.has(p.id));
+    const assetIds = new Set(newPages.flatMap(pageAssetIds));
+    const haveA = new Set((await db.all("assets")).map((a) => a.id));
+    for (const a of data.assets || []) {
+      if (!assetIds.has(a.id) || haveA.has(a.id)) continue;
+      await db.put("assets", { id: a.id, kind: a.kind, blob: await dataURLToBlob(a.data) });
+    }
+    const haveFonts = await db.all("fonts");
+    for (const f of data.fonts || []) {
+      if (haveFonts.some((x) => x.id === f.id || x.name === f.name)) continue;
+      await db.put("fonts", { id: f.id, family: f.family, name: f.name, data: await (await dataURLToBlob(f.data)).arrayBuffer() });
+      sum.fonts = (sum.fonts || 0) + 1;
+    }
     await db.putMany("notebooks", newNbs);
     this.folders.push(...newFolders);
     this.notebooks.push(...newNbs.map(migrateNotebook));
@@ -225,7 +246,7 @@ function migrateNotebook(n) {
   };
 }
 function migratePage(p, nb) {
-  return { paper: nb.paper, paperColor: nb.paperColor, template: null, strokes: [], ...p, paper: (p.paper === "dots" ? "dotted" : p.paper) || nb.paper };
+  return { paper: nb.paper, paperColor: nb.paperColor, template: null, strokes: [], elements: [], ...p, paper: (p.paper === "dots" ? "dotted" : p.paper) || nb.paper };
 }
 
 export const store = new Store();

@@ -1,43 +1,33 @@
 // Éditeur d'un carnet, fidèle à l'app iPad : barre du haut (retour, pages, annuler, rétablir, main, « … » rouge),
-// miniatures à gauche, capsule d'outils en haut, navigation des pages en bas avec le « + » rouge.
-import { $, el, icon, showMenu, onLongPress, openSheet, confirmBox, segmented, formBlock, uid } from "./ui.js";
+// miniatures à gauche, capsule d'outils en haut, barre de sélection, navigation des pages en bas avec le « + » rouge.
+import { $, el, icon, showMenu, onLongPress, openSheet, confirmBox, segmented, formBlock, uid, pickFile, alertBox, progressBox } from "./ui.js";
 import { store, PAPERS, PAPER_COLORS, pageSizePoints } from "./store.js";
-import { drawPage, drawPen, drawHighlighter, hits } from "./ink.js";
+import { drawPage } from "./ink.js";
 import { previewCanvas, TEMPLATES, DATED } from "./paper.js";
 import { backgroundSheet } from "./library.js";
+import { S, prefs, savePrefs, hooks, page, tool, TOOLS, SHAPES } from "./edstate.js";
+import { initCanvas, resetView, requestRender, fitWidth, visibleCenter, clearSelection, deleteStrokeSelection, duplicateStrokeSelection, afterUndo } from "./canvas.js";
+import * as EL from "./elements.js";
+import { TEXT_FONTS, SIZE_MIN, SIZE_MAX, fontLib, fontLabel, fontFamily, fontManagerSheet } from "./fonts.js";
+import { preloadPage, copyPageAssets, deleteAssets, pageAssetIds, putAsset, imageFileToBlob } from "./assets.js";
+import { importPdf, exportSheet, PdfError } from "./pdfio.js";
 
-const TOOLS = [
-  { id: "pen", label: "Stylo", icon: "pen", min: 1, max: 24, def: 3 },
-  { id: "fountain", label: "Stylo plume", icon: "fountain", min: 1, max: 24, def: 4 },
-  { id: "fine", label: "Stylo fin", icon: "fine", min: 0.5, max: 8, def: 1.5 },
-  { id: "hl", label: "Surligneur", icon: "highlighter", min: 6, max: 40, def: 16 },
-  { id: "eraser", label: "Gomme", icon: "eraser", min: 4, max: 60, def: 20 },
-];
 const INK_PALETTE = ["000000", "1C1C1E", "4A4A4F", "8E8E93", "FFFFFF", "795548", "0D47A1", "2F5BEA", "1E88E5", "00A3BF", "004D40", "2E9E5B",
   "7CB342", "F2C14E", "F2A93B", "FF6F00", "F26B4B", "E5484D", "B71C1C", "D81B60", "F49AC1", "8E4EC6", "5E35B1", "A1887F"];
-const DEFAULT_FAVS = ["1C1C1E", "2F5BEA", "E5484D", "2E9E5B", "F2A93B", "8E4EC6"];
 const HL_COLORS = ["FFE066", "A8E6A1", "FFB3D1", "9FD3FF", "FFC48C", "D7B8FF"];
 
-const saved = JSON.parse(localStorage.getItem("editor.prefs") || "{}");
-const prefs = {
-  tool: saved.tool || "pen",
-  widths: { ...Object.fromEntries(TOOLS.map((t) => [t.id, t.def])), ...(saved.widths || {}) },
-  ink: saved.ink || "1C1C1E", hl: saved.hl || "FFE066",
-  favorites: saved.favorites || DEFAULT_FAVS,
-  pixelEraser: !!saved.pixelEraser,
-  showPages: saved.showPages !== false,
-};
-const savePrefs = () => localStorage.setItem("editor.prefs", JSON.stringify(prefs));
-
-const S = { nb: null, pages: [], index: 0, W: 794, H: 1123, scale: 1, undo: [], redo: [], dirty: new Set(), finger: false, onClose: null, thumbs: new Map() };
-let saveTimer = null, active = null, view = null; // view = { div, canvas, ctx }
-
-const page = () => S.pages[S.index];
-const tool = () => TOOLS.find((t) => t.id === prefs.tool);
+let saveTimer = null, onCloseCb = null;
 
 export function initEditor(onClose) {
-  S.onClose = onClose;
+  onCloseCb = onClose;
   const root = $("#editor");
+  const stage = el("div", { class: "ed-stage" },
+    el("div", { id: "capsule-wrap", class: "capsule-wrap" }, el("div", { id: "capsule", class: "capsule" }), el("div", { id: "selbar", class: "selbar", hidden: true })),
+    el("div", { class: "page-nav" },
+      el("button", { type: "button", id: "prev", class: "pn-btn", "aria-label": "Page précédente", onclick: () => goTo(S.index - 1) }, icon("chevL", 18)),
+      el("span", { id: "pn-count", class: "pn-count" }),
+      el("button", { type: "button", id: "next", class: "pn-btn", "aria-label": "Page suivante", onclick: () => goTo(S.index + 1) }, icon("chevR", 18)),
+      el("button", { type: "button", class: "pn-plus", "aria-label": "Ajouter une page après celle-ci", onclick: () => gallery(S.index) }, icon("plus", 20))));
   root.replaceChildren(
     el("header", { class: "ed-top" },
       roundBtn("chevL", "Bibliothèque", close),
@@ -48,28 +38,16 @@ export function initEditor(onClose) {
       roundBtn("redo", "Rétablir", redo, "redo"),
       roundBtn("hand", "Écrire avec le doigt", toggleFinger, "finger"),
       el("button", { type: "button", class: "round red", "aria-label": "Options de la page", onclick: (e) => pageMenu(e.currentTarget) }, icon("dots", 22))),
-    el("div", { class: "ed-body" },
-      el("aside", { id: "strip", class: "strip" }),
-      el("div", { class: "ed-stage" },
-        el("div", { id: "canvas-scroll", class: "canvas-scroll" }),
-        el("div", { id: "capsule", class: "capsule" }),
-        el("div", { class: "page-nav" },
-          el("button", { type: "button", id: "prev", class: "pn-btn", "aria-label": "Page précédente", onclick: () => goTo(S.index - 1) }, icon("chevL", 18)),
-          el("span", { id: "pn-count", class: "pn-count" }),
-          el("button", { type: "button", id: "next", class: "pn-btn", "aria-label": "Page suivante", onclick: () => goTo(S.index + 1) }, icon("chevR", 18)),
-          el("button", { type: "button", class: "pn-plus", "aria-label": "Ajouter une page après celle-ci", onclick: () => gallery(S.index) }, icon("plus", 20))))));
-
-  const scroll = $("#canvas-scroll");
-  // Le Pencil ne fait jamais défiler ; pendant qu'il écrit, la paume non plus. Le doigt fait défiler.
-  scroll.addEventListener("touchstart", (e) => { if ([...e.touches].some((t) => t.touchType === "stylus")) e.preventDefault(); }, { passive: false });
-  scroll.addEventListener("touchmove", (e) => { if (active) e.preventDefault(); }, { passive: false });
-  scroll.addEventListener("pointerdown", down);
-  scroll.addEventListener("pointermove", move);
-  scroll.addEventListener("pointerup", up);
-  scroll.addEventListener("pointercancel", up);
-  window.addEventListener("resize", () => { if (S.nb) layoutPage(); });
+    el("div", { class: "ed-body" }, el("aside", { id: "strip", class: "strip" }), stage));
+  initCanvas(stage);
+  Object.assign(hooks, { markDirty, updateChrome, renderSelectionBar, renderCapsule });
   document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
   window.addEventListener("pagehide", flush);
+  document.addEventListener("keydown", (e) => {
+    if ($("#editor").hidden || EL.isEditing() || e.target.closest?.("input, textarea, dialog")) return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    if ((e.key === "Backspace" || e.key === "Delete") && S.sel) { e.preventDefault(); deleteSel(); }
+  });
 }
 
 function roundBtn(ic, label, action, id) {
@@ -80,7 +58,7 @@ export async function openEditor(nb, startPage = 0) {
   S.nb = nb;
   S.pages = await store.loadPages(nb);
   S.index = Math.min(Math.max(startPage, 0), S.pages.length - 1);
-  S.undo = []; S.redo = []; S.thumbs.clear();
+  S.undo = []; S.redo = []; S.thumbs.clear(); S.sel = null;
   const pt = pageSizePoints(nb.pageSize);
   S.W = pt.w; S.H = pt.h;
   $("#ed-title").textContent = nb.title;
@@ -89,57 +67,34 @@ export async function openEditor(nb, startPage = 0) {
   $("#strip").hidden = !prefs.showPages;
   $("#b-toggle-pages").classList.toggle("on", prefs.showPages);
   $("#b-finger").classList.toggle("on", S.finger);
+  EL.setInteractive(prefs.tool === "text");
   renderCapsule();
   renderStrip();
+  fitWidth();
   showPage();
 }
 
 async function close() {
+  EL.endEditing(true);
+  clearSelection();
   await flush();
-  $("#canvas-scroll").replaceChildren();
-  view = null;
   $("#editor").hidden = true;
   S.nb = null;
-  S.onClose?.();
+  onCloseCb?.();
 }
 
 // ---------- Page affichée ----------
 
 function showPage() {
-  const scroll = $("#canvas-scroll");
-  const div = el("div", { class: "page" });
-  scroll.replaceChildren(div);
-  view = { div, canvas: null, ctx: null };
-  layoutPage();
-  scroll.scrollTop = 0;
+  EL.endEditing(true);
+  resetView();
   updateChrome();
+  const p = page();
+  preloadPage(p).then(() => { if (page() === p) { requestRender(false); EL.rebuild(); } });
+  // pages voisines prêtes à l'avance
+  for (const q of [S.pages[S.index + 1], S.pages[S.index - 1]]) if (q) preloadPage(q);
 }
-
-function layoutPage() {
-  if (!view) return;
-  const scroll = $("#canvas-scroll");
-  const avail = scroll.clientWidth - 48;
-  const w = Math.max(260, Math.min(avail, 1100));
-  S.scale = w / S.W;
-  view.div.style.width = w + "px";
-  view.div.style.height = S.H * S.scale + "px";
-  if (view.canvas) { view.canvas.width = view.canvas.height = 0; view.canvas.remove(); }
-  [view.canvas, view.ctx] = makeCanvas();
-  view.div.prepend(view.canvas);
-  repaint();
-}
-
-function makeCanvas() {
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  const c = document.createElement("canvas");
-  c.width = Math.round(S.W * S.scale * dpr);
-  c.height = Math.round(S.H * S.scale * dpr);
-  const ctx = c.getContext("2d");
-  ctx.setTransform(c.width / S.W, 0, 0, c.height / S.H, 0, 0);
-  return [c, ctx];
-}
-
-function repaint() { if (view?.ctx) drawPage(view.ctx, page(), S.W, S.H, S.scale); }
+hooks.showPage = showPage;
 
 function updateChrome() {
   const n = S.pages.length;
@@ -155,6 +110,8 @@ function updateChrome() {
 
 function goTo(i) {
   if (i < 0 || i >= S.pages.length || i === S.index) return;
+  EL.endEditing(true);
+  clearSelection();
   flush();
   S.index = i;
   showPage();
@@ -168,8 +125,9 @@ function thumb(p) {
     const c = document.createElement("canvas");
     c.width = Math.round(w * dpr); c.height = Math.round(S.H * s * dpr);
     c.style.width = w + "px"; c.style.height = S.H * s + "px";
-    const ctx = c.getContext("2d"); ctx.scale(s * dpr, s * dpr);
-    drawPage(ctx, p, S.W, S.H, s);
+    const draw = () => { const ctx = c.getContext("2d"); ctx.setTransform(s * dpr, 0, 0, s * dpr, 0, 0); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, S.W, S.H); drawPage(ctx, p, S.W, S.H, s); };
+    draw();
+    if (pageAssetIds(p).length) preloadPage(p).then(draw);
     S.thumbs.set(p.id, c);
   }
   return S.thumbs.get(p.id);
@@ -191,52 +149,122 @@ function renderStrip() {
   }), el("button", { type: "button", class: "thumb-add", "aria-label": "Ajouter une page à la fin", style: { aspectRatio: `${S.W} / ${S.H}` }, onclick: () => gallery(S.pages.length - 1) }, icon("plus", 22)));
 }
 
-function refreshThumb(p) { S.thumbs.delete(p.id); clearTimeout(refreshThumb.t); refreshThumb.t = setTimeout(renderStrip, 400); }
+function refreshThumb(p) { S.thumbs.delete(p.id); clearTimeout(refreshThumb.t); refreshThumb.t = setTimeout(renderStrip, 500); }
 
 function togglePages() {
   prefs.showPages = !prefs.showPages; savePrefs();
   $("#strip").hidden = !prefs.showPages;
   $("#b-toggle-pages").classList.toggle("on", prefs.showPages);
-  renderStrip(); layoutPage();
+  renderStrip();
 }
 function toggleFinger() {
   S.finger = !S.finger;
   $("#b-finger").classList.toggle("on", S.finger);
-  $("#canvas-scroll").classList.toggle("finger", S.finger);
 }
 
 // ---------- Capsule d'outils ----------
 
+function setTool(id) {
+  if (id === prefs.tool) return;
+  const was = prefs.tool;
+  prefs.tool = id; savePrefs();
+  if (was === "text") EL.setInteractive(false);
+  if (id === "text") EL.setInteractive(true);
+  if ((was === "lasso" || was === "transform") && S.sel?.kind === "strokes") clearSelection();
+  renderCapsule();
+}
+
+const sep = () => el("span", { class: "cap-sep" });
+const capBtn = (ic, label, action, on = false) => el("button", { type: "button", class: "cap-tool" + (on ? " on" : ""), "aria-label": label, title: label, onclick: action }, icon(ic, 19));
+
+function currentColor() {
+  if (prefs.tool === "hl") return prefs.hl;
+  if (prefs.tool === "text") return prefs.text.color;
+  return prefs.ink;
+}
+
 function renderCapsule() {
   const t = tool();
-  const cap = $("#capsule");
-  const sep = () => el("span", { class: "cap-sep" });
-  const parts = TOOLS.map((x) => el("button", { type: "button", class: "cap-tool" + (x.id === t.id ? " on" : ""), "aria-label": x.label,
-    onclick: () => { prefs.tool = x.id; savePrefs(); renderCapsule(); } }, icon(x.icon, 20)));
+  const parts = TOOLS.map((x) => capBtn(x.icon, x.label, () => setTool(x.id), x.id === t.id));
   parts.push(sep());
-  if (t.id === "eraser") {
-    parts.push(el("div", { class: "cap-seg" }, segmented([[false, "Trait entier"], [true, "Pixel"]], prefs.pixelEraser, (v) => { prefs.pixelEraser = v; savePrefs(); renderCapsule(); })));
-  } else {
-    const isHl = t.id === "hl", cur = isHl ? prefs.hl : prefs.ink;
+  if (t.id === "shape") {
+    parts.push(el("div", { class: "cap-group" }, SHAPES.map(([k, label, ic]) =>
+      el("button", { type: "button", class: "cap-shape" + (prefs.shape === k ? " on" : ""), "aria-label": label, title: label, onclick: () => { prefs.shape = k; savePrefs(); renderCapsule(); } }, icon(ic, 17)))));
+    parts.push(sep());
+  }
+  if (t.id === "text") parts.push(...textControls());
+  if (t.color || t.id === "text") {
+    const isHl = t.id === "hl", cur = currentColor();
     for (const c of isHl ? HL_COLORS : prefs.favorites) {
-      const b = el("button", { type: "button", class: "cap-color" + (c.toUpperCase() === cur.toUpperCase() ? " on" : ""), "aria-label": "Couleur " + c,
-        onclick: () => { setColor(c); } }, el("span", { style: { background: "#" + c } }));
+      const b = el("button", { type: "button", class: "cap-color" + (c.toUpperCase() === cur.toUpperCase() ? " on" : ""), "aria-label": "Couleur " + c, onclick: () => setColor(c) },
+        el("span", { style: { background: "#" + c } }));
       if (!isHl) onLongPress(b, (pt) => showMenu(pt, [{ label: "Retirer des favoris", danger: true, action: () => { prefs.favorites = prefs.favorites.filter((x) => x !== c); savePrefs(); renderCapsule(); } }]));
       parts.push(b);
     }
-    parts.push(el("button", { type: "button", class: "cap-tool", "aria-label": "Plus de couleurs", onclick: (e) => palette(e.currentTarget) }, icon("palette", 20)));
+    parts.push(capBtn("palette", "Plus de couleurs", (e) => palette(e.currentTarget)));
     parts.push(sep());
   }
-  if (!(t.id === "eraser" && !prefs.pixelEraser)) {
+  if (t.id === "eraser") {
+    parts.push(el("div", { class: "cap-seg" }, segmented([[false, "Trait entier"], [true, "Pixel"]], prefs.pixelEraser, (v) => { prefs.pixelEraser = v; savePrefs(); renderCapsule(); })));
+  }
+  if (t.id === "lasso") parts.push(el("span", { class: "cap-hint" }, "Entoure des traits, puis glisse-les ou tire la poignée rouge"));
+  if (t.id === "transform") parts.push(el("span", { class: "cap-hint" }, "Encadre des traits, glisse-les ou tire la poignée rouge · 2 doigts pour défiler"));
+  if (t.def && !(t.id === "eraser" && !prefs.pixelEraser)) {
     const w = prefs.widths[t.id], d = 4 + 18 * (w - t.min) / (t.max - t.min);
     parts.push(el("button", { type: "button", class: "cap-width", "aria-label": "Épaisseur", onclick: (e) => widthPopover(e.currentTarget) },
       el("span", { style: { width: d + "px", height: d + "px" } })));
   }
-  cap.replaceChildren(...parts);
+  $("#capsule").replaceChildren(...parts);
+}
+
+function textControls() {
+  const st = prefs.text;
+  const aa = el("button", { type: "button", class: "cap-aa", "aria-label": "Police : " + fontLabel(st), title: "Police : " + fontLabel(st), onclick: (e) => fontMenu(e.currentTarget) },
+    el("span", { style: { fontFamily: fontFamily(st), fontWeight: st.bold ? "700" : "400" } }, "Aa"));
+  return [
+    aa,
+    el("button", { type: "button", class: "cap-mini", "aria-label": "Texte plus petit", disabled: st.size <= SIZE_MIN, onclick: () => setTextStyle({ ...prefs.text, size: Math.max(SIZE_MIN, prefs.text.size - 2) }) }, icon("minus", 16)),
+    el("span", { class: "cap-size" }, String(st.size)),
+    el("button", { type: "button", class: "cap-mini", "aria-label": "Texte plus grand", disabled: st.size >= SIZE_MAX, onclick: () => setTextStyle({ ...prefs.text, size: Math.min(SIZE_MAX, prefs.text.size + 2) }) }, icon("plus", 16)),
+    el("button", { type: "button", class: "cap-shape" + (st.bold ? " on" : ""), "aria-label": "Gras", onclick: () => setTextStyle({ ...prefs.text, bold: !prefs.text.bold }) }, icon("bold", 16)),
+    sep(),
+    capBtn("photo", "Insérer une photo", () => insertImageFromFile("image/*")),
+    capBtn("folder", "Insérer une image depuis Fichiers", () => insertImageFromFile("image/*,.heic,.png,.jpg,.jpeg")),
+    sep(),
+  ];
+}
+
+function fontMenu(anchor) {
+  const st = prefs.text;
+  showMenu(anchor, [
+    ...TEXT_FONTS.map(([k, label]) => ({ label, checked: !st.custom && st.font === k, action: () => setTextStyle({ ...prefs.text, font: k, custom: null }) })),
+    ...(fontLib.list.length ? ["-", ...fontLib.list.map((f) => ({ label: f.name, checked: st.custom === f.family, action: () => setTextStyle({ ...prefs.text, custom: f.family }) }))] : []),
+    "-",
+    { label: "Ajouter / gérer mes polices…", icon: "font", action: () => fontManagerSheet((f) => setTextStyle({ ...prefs.text, custom: f.family })).then(renderCapsule) },
+  ], { title: "Polices" });
+}
+
+function setTextStyle(s) {
+  prefs.text = s; savePrefs();
+  EL.applyTextStyle(s);
+  renderCapsule();
+}
+
+async function insertImageFromFile(accept) {
+  const file = await pickFile(accept);
+  if (!file) return;
+  try {
+    const { blob, w, h } = await imageFileToBlob(file, 2048);
+    const id = await putAsset(blob, "image");
+    await preloadPage({ elements: [{ img: id }] });
+    EL.insertImage(id, w, h, visibleCenter());
+  } catch { alertBox("Image", "Cette image n'a pas pu être lue."); }
 }
 
 function setColor(c) {
-  if (prefs.tool === "hl") prefs.hl = c; else prefs.ink = c;
+  if (prefs.tool === "hl") prefs.hl = c;
+  else if (prefs.tool === "text") { setTextStyle({ ...prefs.text, color: c }); return; }
+  else prefs.ink = c;
   savePrefs(); renderCapsule();
 }
 
@@ -252,20 +280,20 @@ function popover(anchor, content) {
 
 function palette(anchor) {
   const isHl = prefs.tool === "hl";
-  const cur = () => (isHl ? prefs.hl : prefs.ink);
   const box = el("div", { class: "palette" });
   const render = () => {
-    const fav = prefs.favorites.includes(cur().toUpperCase()) || prefs.favorites.includes(cur());
+    const cur = currentColor();
+    const fav = prefs.favorites.some((x) => x.toUpperCase() === cur.toUpperCase());
     box.replaceChildren(...[
-      el("h4", {}, isHl ? "Couleur du surligneur" : "Couleur de l'encre"),
+      el("h4", {}, isHl ? "Couleur du surligneur" : prefs.tool === "text" ? "Couleur du texte" : "Couleur de l'encre"),
       el("div", { class: "swatches", style: { "--s": "30px" } }, (isHl ? HL_COLORS : INK_PALETTE).map((c) =>
-        el("button", { type: "button", class: "swatch" + (c.toUpperCase() === cur().toUpperCase() ? " on" : ""), style: { background: "#" + c }, "aria-label": "Couleur " + c, onclick: () => { setColor(c); render(); } }))),
-      el("label", { class: "inline-field" }, "Couleur personnalisée", el("input", { type: "color", value: "#" + cur(), oninput: (e) => { setColor(e.target.value.slice(1).toUpperCase()); } , onchange: render })),
+        el("button", { type: "button", class: "swatch" + (c.toUpperCase() === cur.toUpperCase() ? " on" : ""), style: { background: "#" + c }, "aria-label": "Couleur " + c, onclick: () => { setColor(c); render(); } }))),
+      el("label", { class: "inline-field" }, "Couleur personnalisée", el("input", { type: "color", value: "#" + cur, oninput: (e) => setColor(e.target.value.slice(1).toUpperCase()), onchange: render })),
       isHl ? null : el("div", { class: "fav-row" },
-        el("span", { class: "swatch", style: { background: "#" + cur(), "--s": "24px" } }),
+        el("span", { class: "swatch", style: { background: "#" + cur, "--s": "24px" } }),
         el("span", { class: "grow" }, fav ? "Déjà dans les favoris" : "Couleur actuelle"),
         el("button", { type: "button", class: "text-btn", onclick: () => {
-          const c = cur().toUpperCase();
+          const c = cur.toUpperCase();
           if (fav) prefs.favorites = prefs.favorites.filter((x) => x.toUpperCase() !== c);
           else { prefs.favorites.push(c); if (prefs.favorites.length > 10) prefs.favorites.shift(); }
           savePrefs(); renderCapsule(); render();
@@ -281,130 +309,46 @@ function widthPopover(anchor) {
   const val = el("strong", {}, String(prefs.widths[t.id]));
   const range = el("input", { type: "range", min: t.min, max: t.max, step: t.max <= 8 ? 0.5 : 1, value: prefs.widths[t.id],
     oninput: (e) => { prefs.widths[t.id] = +e.target.value; val.textContent = e.target.value; savePrefs(); renderCapsule(); } });
-  popover(anchor, el("div", { class: "width-pop" }, el("div", { class: "row-gap" }, el("span", { class: "grow" }, "Épaisseur"), val), range));
+  popover(anchor, el("div", { class: "width-pop" }, el("div", { class: "row-gap" }, el("span", { class: "grow" }, "Épaisseur · " + t.label), val), range));
 }
 
-// ---------- Écriture ----------
+// ---------- Barre de sélection ----------
 
-function canDraw(e) {
-  if (e.pointerType === "pen") return true;
-  if (e.pointerType === "mouse") return e.button === 0;
-  return S.finger;
-}
-function pagePoint(e) {
-  const r = view.div.getBoundingClientRect();
-  return [(e.clientX - r.left) / S.scale, (e.clientY - r.top) / S.scale];
-}
-
-function down(e) {
-  if (active || !view || !canDraw(e) || !e.target.closest(".page")) return;
-  e.preventDefault();
-  try { view.div.setPointerCapture(e.pointerId); } catch {}
-  const p = page();
-  if (prefs.tool === "eraser") {
-    active = { id: e.pointerId, erase: true, before: p.strokes.slice(), changed: false };
-    erase(e);
-    return;
-  }
-  const t = prefs.tool;
-  const stroke = { t, c: "#" + (t === "hl" ? prefs.hl : prefs.ink), w: prefs.widths[t], p: [] };
-  const [overlay, octx] = makeCanvas();
-  view.div.append(overlay);
-  active = { id: e.pointerId, stroke, overlay, octx, drawn: 0 };
-  addPoints(e, active);
+function renderSelectionBar() {
+  const bar = $("#selbar");
+  if (!bar) return;
+  const sel = S.sel;
+  if (!sel) { bar.hidden = true; bar.replaceChildren(); return; }
+  const obj = sel.kind === "el" ? EL.selected() : null;
+  if (sel.kind === "el" && !obj) { bar.hidden = true; return; }
+  if (obj?.type === "text" && JSON.stringify(obj.style) !== JSON.stringify(prefs.text)) { prefs.text = { ...obj.style }; savePrefs(); if (prefs.tool === "text") renderCapsule(); }
+  const n = sel.kind === "strokes" ? sel.idx.length : 0;
+  const title = obj ? (obj.type === "text" ? "Texte" : "Image") : n === 1 ? "1 trait" : n + " traits";
+  const act = (ic, label, run, cls = "") => el("button", { type: "button", class: "sel-btn " + cls, "aria-label": label, title: label, onclick: run }, icon(ic, 18));
+  bar.replaceChildren(...[
+    el("span", { class: "sel-title" }, title),
+    obj?.type === "text" ? act("pencil", "Modifier le texte", () => EL.editSelection()) : null,
+    act("copy", "Dupliquer", () => (obj ? EL.duplicateSelection() : duplicateStrokeSelection())),
+    obj ? act("front", "Mettre au premier plan", () => EL.bringToFront()) : null,
+    act("trash", "Supprimer", deleteSel, "danger"),
+    act("check", "Terminer la sélection", () => clearSelection())].filter(Boolean));
+  bar.hidden = false;
 }
 
-function move(e) {
-  if (!active || e.pointerId !== active.id) return;
-  e.preventDefault();
-  if (active.erase) erase(e); else addPoints(e, active);
-}
-
-function addPoints(e, a) {
-  const p = a.stroke.p;
-  const list = e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e];
-  for (const ev of list) {
-    const [x, y] = pagePoint(ev);
-    const pr = ev.pointerType === "pen" ? (ev.pressure || 0.5) : 0.5;
-    const n = p.length;
-    if (n && Math.hypot(p[n - 3] - x, p[n - 2] - y) < 0.7) continue;
-    p.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round(pr * 100) / 100);
-  }
-  const count = p.length / 3;
-  if (a.stroke.t === "hl") {
-    a.octx.save(); a.octx.setTransform(1, 0, 0, 1, 0, 0); a.octx.clearRect(0, 0, a.overlay.width, a.overlay.height); a.octx.restore();
-    drawHighlighter(a.octx, a.stroke);
-  } else if (count > a.drawn) {
-    drawPen(a.octx, a.stroke, Math.max(0, a.drawn - 1));
-    a.drawn = count;
-  }
-}
-
-function up(e) {
-  if (!active || e.pointerId !== active.id) return;
-  const a = active;
-  active = null;
-  const p = page();
-  if (a.erase) {
-    if (a.changed) record(p, a.before, p.strokes.slice());
-    return;
-  }
-  if (e.type === "pointerup") addPoints(e, a);
-  a.overlay.width = a.overlay.height = 0;
-  a.overlay.remove();
-  if (!a.stroke.p.length) return;
-  const before = p.strokes.slice();
-  p.strokes.push(a.stroke);
-  if (a.stroke.t === "hl") repaint(); else drawPen(view.ctx, a.stroke);
-  record(p, before, p.strokes.slice());
-}
-
-function erase(e) {
-  const p = page(), a = active;
-  const list = e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e];
-  let any = false;
-  for (const ev of list) {
-    const [x, y] = pagePoint(ev);
-    if (prefs.pixelEraser) {
-      const r = prefs.widths.eraser / 2;
-      const out = [];
-      for (const s of p.strokes) {
-        if (!hits(s, x, y, r)) { out.push(s); continue; }
-        any = true;
-        // coupe le trait : les points sous la gomme disparaissent
-        let piece = [];
-        const pts = s.p, rr = r + s.w / 2;
-        for (let i = 0; i < pts.length; i += 3) {
-          if (Math.hypot(pts[i] - x, pts[i + 1] - y) < rr) { if (piece.length > 3) out.push({ ...s, p: piece }); piece = []; }
-          else piece.push(pts[i], pts[i + 1], pts[i + 2]);
-        }
-        if (piece.length > 3) out.push({ ...s, p: piece });
-      }
-      if (any) p.strokes = out;
-    } else {
-      const keep = p.strokes.filter((s) => !hits(s, x, y, 8));
-      if (keep.length !== p.strokes.length) { p.strokes = keep; any = true; }
-    }
-  }
-  if (any) { a.changed = true; repaint(); }
-}
+function deleteSel() { if (S.sel?.kind === "el") EL.deleteSelection(); else deleteStrokeSelection(); }
 
 // ---------- Annuler / rétablir ----------
 
-function record(p, before, after) {
-  S.undo.push({ p, before, after });
-  if (S.undo.length > 200) S.undo.shift();
-  S.redo = [];
-  markDirty(p);
-}
-function applyState(p, strokes) {
-  p.strokes = strokes.slice();
+function applyState(op, st) {
+  const p = op.p;
+  p.strokes = st.s.slice();
+  p.elements = structuredClone(st.e);
   const i = S.pages.indexOf(p);
-  if (i >= 0 && i !== S.index) { S.index = i; showPage(); } else repaint();
+  if (i >= 0 && i !== S.index) { S.index = i; showPage(); } else afterUndo();
   markDirty(p);
 }
-function undo() { const op = S.undo.pop(); if (!op) return; applyState(op.p, op.before); S.redo.push(op); updateChrome(); }
-function redo() { const op = S.redo.pop(); if (!op) return; applyState(op.p, op.after); S.undo.push(op); updateChrome(); }
+function undo() { EL.endEditing(true); const op = S.undo.pop(); if (!op) return; applyState(op, op.before); S.redo.push(op); updateChrome(); }
+function redo() { EL.endEditing(true); const op = S.redo.pop(); if (!op) return; applyState(op, op.after); S.undo.push(op); updateChrome(); }
 
 // ---------- Enregistrement ----------
 
@@ -428,10 +372,11 @@ async function flush() {
 
 function simplePage(i) {
   const ref = S.pages[i] || S.pages[0];
-  return { id: uid(), paper: ref.template ? S.nb.paper : ref.paper, paperColor: ref.paperColor, template: null, strokes: [] };
+  return { id: uid(), paper: ref.template ? S.nb.paper : ref.paper, paperColor: ref.paperColor, template: null, strokes: [], elements: [] };
 }
 
 async function insertPages(newPages, after) {
+  EL.endEditing(true); clearSelection();
   await flush();
   S.pages.splice(after + 1, 0, ...newPages);
   await store.savePages(newPages);
@@ -441,17 +386,22 @@ async function insertPages(newPages, after) {
 }
 
 async function duplicatePage(i) {
-  const src = S.pages[i];
-  await insertPages([{ ...structuredClone(src), id: uid() }], i);
+  await flush();
+  const copy = await copyPageAssets({ ...structuredClone(S.pages[i]), id: uid() });
+  await insertPages([copy], i);
 }
 
 async function deletePage(i) {
   if (S.pages.length <= 1) return;
   if (!(await confirmBox("Supprimer cette page ?", "Son contenu sera définitivement effacé.", "Supprimer la page"))) return;
+  EL.endEditing(false); clearSelection();
   await flush();
   const [gone] = S.pages.splice(i, 1);
   S.undo = S.undo.filter((op) => op.p !== gone); S.redo = S.redo.filter((op) => op.p !== gone);
+  const assets = new Set(pageAssetIds(gone));
+  for (const op of [...S.undo, ...S.redo]) for (const st of [op.before, op.after]) for (const e of st.e) assets.delete(e.img);
   await store.removePages([gone.id]);
+  await deleteAssets([...assets]);
   await store.setPageOrder(S.nb, S.pages.map((p) => p.id));
   S.index = Math.min(S.index, S.pages.length - 1);
   renderStrip(); showPage();
@@ -463,6 +413,8 @@ function pageMenu(anchor) {
     { label: "Dupliquer la page", icon: "copy", action: () => duplicatePage(S.index) },
     { label: "Papier de la page…", icon: "page", action: paperSheet },
     { label: "Réorganiser les pages", icon: "sort", action: reorderSheet },
+    { label: "Ajuster à la largeur", icon: "fit", action: fitWidth },
+    { label: "Exporter le carnet en PDF…", icon: "share", action: async () => { EL.endEditing(true); await flush(); exportSheet(S.nb, S.pages); } },
     { label: "Fond de l'app…", icon: "palette", action: backgroundSheet },
     "-",
     { label: "Supprimer la page", icon: "trash", danger: true, disabled: S.pages.length <= 1, action: () => deletePage(S.index) },
@@ -472,16 +424,17 @@ function pageMenu(anchor) {
 async function paperSheet() {
   const p = page();
   const grid = el("div", { class: "paper-grid" });
+  const changed = () => { requestRender(false); markDirty(p); render(); };
   const render = () => grid.replaceChildren(...PAPERS.map(([k, label]) => el("button", { type: "button", class: "paper-choice" + (p.paper === k && !p.template ? " on" : ""),
-    onclick: () => { p.paper = k; p.template = null; repaint(); markDirty(p); render(); } }, previewCanvas(k, p.paperColor, null, S.W, S.H, 80), el("span", {}, label))));
+    onclick: () => { p.paper = k; p.template = null; changed(); } }, previewCanvas(k, p.paperColor, null, S.W, S.H, 80), el("span", {}, label))));
   render();
   const body = el("div", { class: "sheet-form" },
     formBlock("Type de papier", grid),
-    formBlock("Couleur du papier", segmented(PAPER_COLORS.map(([k, l]) => [k, l]), p.paperColor, (c) => { p.paperColor = c; repaint(); markDirty(p); render(); })),
+    formBlock("Couleur du papier", segmented(PAPER_COLORS.map(([k, l]) => [k, l]), p.paperColor, (c) => { p.paperColor = c; changed(); })),
     el("button", { type: "button", class: "pill", onclick: () => {
-      for (const q of S.pages) if (q !== p) { q.paper = p.paper; q.paperColor = p.paperColor; if (!p.template) q.template = null; markDirty(q); }
+      for (const q of S.pages) if (q !== p) { q.paper = p.paper; q.paperColor = p.paperColor; if (!p.template && !["pdf", "image"].includes(q.template?.kind)) q.template = null; markDirty(q); }
     } }, "Appliquer ce papier à toutes les pages"),
-    p.template ? el("button", { type: "button", class: "pill danger-outline", onclick: (e) => { p.template = null; p.paper = S.nb.paper; repaint(); markDirty(p); e.currentTarget.remove(); render(); } }, "Retirer le template de la page") : null);
+    p.template ? el("button", { type: "button", class: "pill danger-outline", onclick: (e) => { p.template = null; p.paper = S.nb.paper; changed(); e.currentTarget.remove(); } }, "Retirer le template de la page") : null);
   await openSheet({ title: "Papier de la page", cancel: null, confirm: "OK", body });
 }
 
@@ -506,20 +459,44 @@ async function gallery(after) {
   let done;
   const cur = S.pages[after] || page();
   const pick = async (pages) => { done?.(); await insertPages(pages, after); };
-  const sections = el("div");
+  const importFile = async (accept) => {
+    const file = await pickFile(accept);
+    if (!file) return;
+    const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+    if (isPdf) {
+      const prog = progressBox("Import du PDF…");
+      try {
+        const { pages } = await importPdf(file, prog.set);
+        prog.close();
+        await pick(pages.map((x) => ({ id: uid(), paper: "blank", paperColor: "white", template: { kind: "pdf", image: x.image }, strokes: [], elements: [] })));
+      } catch (e) { prog.close(); alertBox("PDF", e instanceof PdfError ? e.message : "Ce PDF n'a pas pu être importé."); }
+      return;
+    }
+    try {
+      const { blob } = await imageFileToBlob(file, 2600);
+      const id = await putAsset(blob, "image");
+      await pick([{ id: uid(), paper: "blank", paperColor: cur.paperColor, template: { kind: "image", image: id }, strokes: [], elements: [] }]);
+    } catch { alertBox("Image", "Cette image n'a pas pu être lue."); }
+  };
+  const sections = el("div", { class: "sheet-form" });
   const render = () => sections.replaceChildren(
     formBlock("Page simple", el("div", { class: "tpl-grid" }, tplBtn(previewCanvas(simplePage(after).paper, cur.paperColor, null, S.W, S.H, 110), "Même papier", () => pick([simplePage(after)])))),
     ...TEMPLATES.map(({ cat, items }) => formBlock(cat, el("div", { class: "tpl-grid" }, items.map(([kind, label]) => {
       const tpl = { kind, date: DATED.has(kind) ? date.toISOString() : null };
       return tplBtn(previewCanvas("blank", cur.paperColor, tpl, S.W, S.H, 110), label,
-        () => pick([{ id: uid(), paper: "blank", paperColor: cur.paperColor, template: tpl, strokes: [] }]));
-    })))));
+        () => pick([{ id: uid(), paper: "blank", paperColor: cur.paperColor, template: tpl, strokes: [], elements: [] }]));
+    })))),
+    formBlock("Importer",
+      el("div", { class: "row-gap wrap" },
+        el("button", { type: "button", class: "import-btn", onclick: () => importFile("image/*") }, icon("photo", 22), el("span", {}, "Depuis Photos")),
+        el("button", { type: "button", class: "import-btn", onclick: () => importFile("application/pdf,.pdf,image/*") }, icon("pdf", 22), el("span", {}, "PDF ou image (Fichiers)"))),
+      el("p", { class: "muted small" }, "Un PDF ajoute toutes ses pages après celle-ci : tu peux écrire dessus. Une image devient le fond d'une nouvelle page.")));
   const dateInput = el("input", { type: "date", value: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`,
     onchange: (e) => { if (e.target.value) { date = new Date(e.target.value + "T12:00"); render(); } } });
   render();
-  const p = openSheet({ title: "Ajouter une page", confirm: null, wide: true,
+  const p = openSheet({ title: "Ajouter une page", cancel: "Annuler", confirm: null, wide: true,
     body: el("div", { class: "sheet-form" }, el("label", { class: "inline-field" }, "Date des planners", dateInput), sections) });
-  done = () => document.querySelector("dialog.sheet .bar-btn")?.click();
+  done = () => document.querySelector("dialog.sheet[open] .bar-btn")?.click();
   await p;
 }
 function tplBtn(canvas, label, action) {
