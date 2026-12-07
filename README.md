@@ -1,33 +1,30 @@
 # Encre — version web (installable sur l'iPad)
 
-Une web app : ouverte dans Safari, puis Partager › **Sur l'écran d'accueil**, elle a sa propre icône (logo A, goutte-plume) et s'ouvre en plein écran, sans barre Safari.
+Une web app : ouverte dans Safari, puis Partager › **Sur l'écran d'accueil**, elle a sa propre icône (logo A, goutte-plume) et s'ouvre en plein écran, sans barre Safari. Elle reprend le design et les écrans de la version Swift Playgrounds.
 
-## Étape 1 (cette version)
-- Page de garde au lancement (logo + « ENCRE »), elle disparaît seule après ~1 s, ou si on la touche.
-- Bibliothèque en étagère : créer un carnet (titre, couleur, motif de couverture, papier), chercher par titre.
-- Appui long sur un carnet : couverture et titre, dupliquer, supprimer (avec confirmation).
-- Éditeur : pages A4 qui défilent, stylo (sensible à la pression du Pencil), surligneur (passe sous l'encre), gomme (trait entier), 6 couleurs, 3 épaisseurs, annuler / rétablir, ajouter une page.
-- Le Pencil écrit, le doigt fait défiler. « Écrire au doigt : oui » permet d'écrire au doigt.
-- Enregistrement automatique sur l'iPad (IndexedDB), moins d'une seconde après le dernier trait.
-- Hors ligne une fois installée (uniquement quand la page est servie en https).
+## Ce qui marche
+- **Page de garde** au lancement (logo + « ENCRE »).
+- **Bibliothèque** : « Ma bibliothèque », « toutes mes idées ! », carnets de profil sur l'étagère (étagère vide dessinée s'il n'y a rien), « ouverts récemment », recherche, tri, puces de dossiers et de tags.
+- **Dossiers** et sous-dossiers : créer, renommer, couleur, déplacer, supprimer (le contenu remonte d'un niveau).
+- **Barre du bas** : Bibliothèque, Récents, + rouge (nouveau carnet, nouveau dossier, sauvegarder, restaurer), Favoris, Fond de l'app (9 fonds, dont Nuit).
+- **Nouveau carnet** : nom, couleur, motif (uni, reliure, rayures, pois, carreaux, bicolore, étiquette), police du titre, **photo de couverture**, contenu **agenda mensuel / hebdomadaire / journalier** à partir d'une date, papier (vierge, ligné, quadrillé, pointillé, Cornell, millimétré) et sa couleur, format (A4, A5, Letter, personnalisé, paysage).
+- **Appui long sur un carnet** : ouvrir, favori, renommer, couverture, tags, déplacer, dupliquer, supprimer.
+- **Éditeur** : vignettes des pages, stylo, stylo plume, stylo fin, surligneur, gomme (trait entier / pixel), couleurs favorites et palette, épaisseur, annuler / rétablir, écrire au doigt, barre de pages avec le + rouge (page simple, planners jour / semaine / mois, listes, habitudes, budget, cours, révisions, lectures), menu « … » (dupliquer, papier de la page, supprimer…).
+- Enregistrement automatique sur l'iPad, hors ligne une fois installée.
+
+## Pas encore (prochaines étapes, dans cet ordre)
+Zoom, lasso, formes, texte et images, import / export PDF, templates enregistrés, recherche dans les pages.
 
 ## À savoir
-- Les carnets sont rangés dans l'app installée sur l'écran d'accueil. Safari et l'icône n'ont **pas** le même stockage : utilise toujours l'icône.
-- Supprimer l'icône de l'écran d'accueil efface ses carnets.
-- Une nouvelle version mise en ligne s'affiche au **lancement suivant** de l'app.
-- Pas encore : zoom, dossiers, lasso, texte, images, templates, PDF, recherche dans les pages, sauvegarde (étapes suivantes, dans cet ordre).
+- Safari et l'icône n'ont **pas** le même stockage : utilise toujours l'icône.
+- Supprimer l'icône de l'écran d'accueil efface ses carnets : fais une sauvegarde (+ rouge › Sauvegarder la bibliothèque) avant.
+- Une nouvelle version mise en ligne s'affiche au **lancement suivant** de l'app (parfois il faut la fermer et la rouvrir deux fois).
 
-## Tester sur le Mac
-```bash
-python3 -m http.server 8765 --directory encre-web
-```
-puis ouvrir http://localhost:8765.
-
-## Fichiers
+## Fichiers (tous à la racine du dépôt)
 - `index.html`, `styles.css` : écrans et design « Étagère pop »
-- `js/main.js` : démarrage, page de garde
-- `js/library.js` : bibliothèque
-- `js/editor.js` : éditeur, gestes du Pencil, annuler, enregistrement
-- `js/ink.js` : dessin du papier et des traits
-- `js/db.js` : stockage local
-- `sw.js`, `manifest.webmanifest`, `icons/` : installation et hors ligne
+- `main.js` : démarrage
+- `ui.js` : menus, fenêtres, icônes
+- `db.js`, `store.js` : stockage local, carnets, dossiers, tags, sauvegarde
+- `library.js`, `covers.js` : bibliothèque, tranches et couvertures
+- `editor.js`, `ink.js`, `paper.js` : éditeur, traits, papiers et planners
+- `sw.js`, `manifest.webmanifest`, `*.png` : installation et hors ligne

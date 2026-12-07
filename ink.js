@@ -1,71 +1,40 @@
-// Dessin du papier et des traits. Coordonnées en « points page » (page A4 = 794 × 1123).
-export const PAGE_W = 794;
-export const PAGE_H = 1123;
+// Traits d'encre : stylo (pression), stylo plume (épaisseur selon le sens), stylo fin, surligneur.
+// Un trait : { t: "pen" | "fountain" | "fine" | "hl", c: "#hex", w, p: [x, y, pression, …] }.
+import { drawPaper, drawTemplate } from "./paper.js";
 
-export const PAPERS = [
-  { id: "lined", name: "Ligné" },
-  { id: "grid", name: "Quadrillé" },
-  { id: "dots", name: "Pointillé" },
-  { id: "blank", name: "Vierge" },
-];
-
-export function drawPaper(ctx, paper) {
-  ctx.fillStyle = "#FFFFFF";
-  ctx.fillRect(0, 0, PAGE_W, PAGE_H);
-  const step = 32;
-  if (paper === "lined") {
-    ctx.strokeStyle = "#C9D6E8"; ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let y = 128; y < PAGE_H - 40; y += step) { ctx.moveTo(0, y); ctx.lineTo(PAGE_W, y); }
-    ctx.stroke();
-    ctx.strokeStyle = "#F0A3AE";
-    ctx.beginPath(); ctx.moveTo(96, 0); ctx.lineTo(96, PAGE_H); ctx.stroke();
-  } else if (paper === "grid") {
-    ctx.strokeStyle = "#DCE3EC"; ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = step / 2; x < PAGE_W; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, PAGE_H); }
-    for (let y = step / 2; y < PAGE_H; y += step) { ctx.moveTo(0, y); ctx.lineTo(PAGE_W, y); }
-    ctx.stroke();
-  } else if (paper === "dots") {
-    ctx.fillStyle = "#BAC4D1";
-    for (let x = step / 2; x < PAGE_W; x += step)
-      for (let y = step / 2; y < PAGE_H; y += step) { ctx.beginPath(); ctx.arc(x, y, 1.4, 0, Math.PI * 2); ctx.fill(); }
+function width(s, i, j) {
+  const p = s.p;
+  const pr = (p[i * 3 + 2] + p[j * 3 + 2]) / 2;
+  if (s.t === "fine") return s.w * (0.8 + pr * 0.4);
+  if (s.t === "fountain") {
+    // plume taillée à 45° : fine dans un sens, large dans l'autre
+    const a = Math.atan2(p[j * 3 + 1] - p[i * 3 + 1], p[j * 3] - p[i * 3]);
+    return s.w * (0.25 + 1.05 * Math.abs(Math.sin(a - Math.PI / 4))) * (0.6 + pr * 0.7);
   }
+  return s.w * (0.45 + pr * 1.1);
 }
 
-/** Épaisseur d'un point de stylo selon la pression. */
-export const penWidth = (w, p) => w * (0.45 + p * 1.1);
-
-/**
- * Trait de stylo : segments lissés (milieux + courbes), épaisseur variable.
- * `pts` est une liste plate [x, y, pression, x, y, pression, …]. `from` permet de ne dessiner que la fin.
- */
+/** Stylos : segments lissés, épaisseur variable. `from` : ne redessiner que la fin (écriture en direct). */
 export function drawPen(ctx, s, from = 0) {
   const p = s.p, n = p.length / 3;
   ctx.strokeStyle = s.c; ctx.fillStyle = s.c;
   ctx.lineCap = "round"; ctx.lineJoin = "round";
-  if (n === 1) {
-    ctx.beginPath(); ctx.arc(p[0], p[1], penWidth(s.w, p[2]) / 2, 0, Math.PI * 2); ctx.fill();
-    return;
-  }
-  const start = Math.max(1, from);
-  for (let i = start; i < n; i++) {
-    const x0 = p[(i - 1) * 3], y0 = p[(i - 1) * 3 + 1];
-    const x1 = p[i * 3], y1 = p[i * 3 + 1];
-    // départ au milieu du segment précédent, courbe jusqu'au milieu du suivant
+  if (n === 1) { ctx.beginPath(); ctx.arc(p[0], p[1], width(s, 0, 0) / 2, 0, Math.PI * 2); ctx.fill(); return; }
+  for (let i = Math.max(1, from); i < n; i++) {
+    const x0 = p[(i - 1) * 3], y0 = p[(i - 1) * 3 + 1], x1 = p[i * 3], y1 = p[i * 3 + 1];
     const mx0 = i > 1 ? (p[(i - 2) * 3] + x0) / 2 : x0, my0 = i > 1 ? (p[(i - 2) * 3 + 1] + y0) / 2 : y0;
     const mx1 = (x0 + x1) / 2, my1 = (y0 + y1) / 2;
-    ctx.lineWidth = penWidth(s.w, (p[(i - 1) * 3 + 2] + p[i * 3 + 2]) / 2);
+    ctx.lineWidth = width(s, i - 1, i);
     ctx.beginPath(); ctx.moveTo(mx0, my0); ctx.quadraticCurveTo(x0, y0, mx1, my1); ctx.stroke();
     if (i === n - 1) { ctx.beginPath(); ctx.moveTo(mx1, my1); ctx.lineTo(x1, y1); ctx.stroke(); }
   }
 }
 
-/** Surligneur : un seul tracé d'épaisseur fixe, transparent, sans surcharge aux jointures. */
+/** Surligneur : un seul tracé transparent (pas de surcharge aux jointures). */
 export function drawHighlighter(ctx, s) {
   const p = s.p, n = p.length / 3;
   ctx.save();
-  ctx.globalAlpha = 0.38;
+  ctx.globalAlpha = 0.4;
   ctx.globalCompositeOperation = "multiply";
   ctx.strokeStyle = s.c; ctx.lineWidth = s.w; ctx.lineCap = "round"; ctx.lineJoin = "round";
   ctx.beginPath(); ctx.moveTo(p[0], p[1]);
@@ -75,13 +44,12 @@ export function drawHighlighter(ctx, s) {
   ctx.restore();
 }
 
-export function drawStroke(ctx, s) {
-  if (s.t === "hl") drawHighlighter(ctx, s); else drawPen(ctx, s);
-}
+export function drawStroke(ctx, s) { if (s.t === "hl") drawHighlighter(ctx, s); else drawPen(ctx, s); }
 
-export function drawPage(ctx, page, paper) {
-  drawPaper(ctx, paper);
-  // le surligneur passe sous l'encre
+/** Page complète : papier, template, surligneur (sous l'encre), encre. */
+export function drawPage(ctx, page, W, H, renderScale = 1) {
+  drawPaper(ctx, page.paper, page.paperColor, W, H, renderScale);
+  drawTemplate(ctx, page.template, page.paperColor, W, H, renderScale);
   for (const s of page.strokes) if (s.t === "hl") drawHighlighter(ctx, s);
   for (const s of page.strokes) if (s.t !== "hl") drawPen(ctx, s);
 }

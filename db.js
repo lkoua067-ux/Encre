@@ -1,14 +1,14 @@
-// Stockage local (IndexedDB) : carnets et pages. Rien ne quitte l'iPad.
+// Stockage local (IndexedDB) : carnets, dossiers, pages, images. Rien ne quitte l'iPad.
 const DB_NAME = "encre";
+const STORES = ["notebooks", "pages", "folders", "images"];
 let dbp;
 
 function open() {
   dbp ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, 2);
     req.onupgradeneeded = () => {
       const db = req.result;
-      db.createObjectStore("notebooks", { keyPath: "id" });
-      db.createObjectStore("pages", { keyPath: "id" });
+      for (const s of STORES) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: "id" });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
